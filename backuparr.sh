@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts backuparr.py with the same arguments, after checking that Python is usable.
+# Starts the Python program in backuparr/ with the same arguments, after checking that Python is usable.
 here=$(dirname "$(realpath -s "$0")")
 
 if ! python3 -c 'import sys, tomllib; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
@@ -10,5 +10,5 @@ if ! python3 -c 'import sys, tomllib; sys.exit(sys.version_info < (3, 11))' 2>/d
     exit 1
 fi
 
-# exec: same process id, so stopping this script stops the backup (which then restarts a stopped container)
-exec python3 "$here/backuparr.py" "$@"
+# -P: only load code from this folder. exec: same process id, so stopping this script stops the backup (which then restarts a stopped container)
+PYTHONPATH="$here" exec python3 -P -m backuparr "$@"

@@ -4,7 +4,7 @@ Back up Unraid docker appdata and the flash drive: copy each container's appdata
 copy what changed, start it again, then optionally archive and upload.
 
 Needs Python 3.11 or later on Unraid (a plugin provides it); no other packages. Run `backuparr.sh`, which checks that
-and starts `backuparr.py`. `user.script.sh` is an example for the User Scripts plugin.
+and starts the program in `backuparr/`. `user.script.sh` is an example for the User Scripts plugin.
 
 | Flag | Meaning |
 |---|---|
@@ -57,4 +57,4 @@ stops the run.
 
 ## Tests
 
-On Linux: `python3 -m unittest test_backuparr -v`
+On Linux, in this folder: `python3 -m unittest`
