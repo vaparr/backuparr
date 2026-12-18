@@ -1,5 +1,6 @@
 """Docker: which containers there are, what they use, stopping and starting them."""
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -30,12 +31,19 @@ def inspect(name):
 
 
 def pick_source(name, mounts):
-    """The one folder that is backed up: the appdata folder named after the container, else a matching mount."""
+    """The one folder that is backed up: the appdata folder named after the container, else the appdata folder of a
+    matching mount. Always the whole appdata/<folder>, because an app can mount several parts of it."""
     if (CACHE_APPDATA / name).is_dir():
         return USER_APPDATA / name
     appdata = [m["Source"] for m in mounts if "appdata/" in (m.get("Source") or "")]
     named = [s for s in appdata if name.lower() in s.lower()]
-    return Path((named or appdata)[0]) if appdata else None
+    return Path(re.match(r".*?appdata/[^/]+", (named or appdata)[0]).group()) if appdata else None
+
+
+def using(folder, found):
+    """Names of the containers that mount something in this appdata folder."""
+    wanted = f"appdata/{folder.name}/"
+    return [n for n in found if any(wanted in f"{m.get('Source')}/" for m in inspect(n)[1]["Mounts"])]
 
 
 def autostarts(name):

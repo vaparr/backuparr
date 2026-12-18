@@ -57,4 +57,4 @@ class Migrate(Base):
         self.assertIn("a-backup.conf", self.report.lines[-1])
 
     def test_fresh_install(self):
-        self.assertEqual(migrate.create(self.root / "new", False, self.report), {"defaults": {}, "apps": {}})
+        self.assertEqual(migrate.create(self.root / "new", False, self.report), config.parse("", "t"))

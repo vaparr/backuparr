@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import archives, backup, config, containers, migrate, remote
+from . import archives, backup, config, containers, migrate, remote, restore
 from .report import Aborted, Report
 
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
@@ -35,8 +35,19 @@ def parse_args(argv=None):
                    help="days to keep archives and flash zips (default: 3)")
     p.add_argument("-r", dest="removed_days", metavar="days", type=int,
                    help="delete the backup folder of a removed container after this many days")
+    r = p.add_argument_group("restore")
+    r.add_argument("--restore", metavar="docker", help="put back this container's appdata; the current folder is kept "
+                                                       "next to it")
+    r.add_argument("--date", metavar="yyyy-mm-dd", type=datetime.date.fromisoformat, default=datetime.date.max,
+                   help="the version of this day (default: the newest)")
+    r.add_argument("--offsite", action="store_true", help="from the copy at -o instead of -b")
+    r.add_argument("--to", metavar="folder", type=Path, help="only extract to this new folder")
     opts = p.parse_args(argv)
-    opts.today = datetime.date.today().isoformat()  # fixed here, so a run past midnight keeps one date
+    if opts.offsite and not opts.remote:
+        p.error("--offsite needs -o")
+    if not opts.restore and (opts.offsite or opts.to or opts.date != datetime.date.max):
+        p.error("--date, --offsite and --to need --restore")
+    opts.today = datetime.date.today()  # fixed here, so a run past midnight keeps one date
     return opts
 
 
@@ -57,6 +68,8 @@ def back_up(opts, stopper, report):
         return
     report.log(f"\n---- Backup Started [{time.ctime()}] ----\n")
     report.announce_start()
+    if not opts.only and not opts.dry_run:
+        report.gatus = settings["gatus"]
 
     names = containers.names()
     if opts.only:
@@ -64,7 +77,7 @@ def back_up(opts, stopper, report):
         if not chosen:
             report.warn(f"Could not find {opts.only}. Run docker ps -a command to check.")
     else:
-        backup.backup_flash(config.default_settings(settings, opts.keep_days).keep_days, opts, report)
+        backup.backup_flash(config.flash_settings(settings, opts.keep_days), opts, report)
         chosen = containers.in_unraid_order(names)
 
     for name in chosen:
@@ -78,6 +91,8 @@ def back_up(opts, stopper, report):
 
     if opts.removed_days is not None and not opts.only:
         archives.cleanup_removed(names, opts.removed_days, opts, report)
+    if opts.archive and not opts.only and not opts.dry_run:
+        restore.check_one(opts, report)
     report.log(f"---- Backup Complete [{time.ctime()}] ----\n")
     if opts.remote and not opts.dry_run and not opts.skip_upload:
         remote.upload(opts, report)
@@ -97,7 +112,7 @@ def main(argv=None):
         signal.signal(s, on_signal)
     failure = None
     try:
-        back_up(opts, stopper, report)
+        (restore.restore if opts.restore else back_up)(opts, stopper, report)
     except (Exception, Aborted) as e:
         failure = f"{type(e).__name__}: {e}"
     for s in SIGNALS:  # nothing may interrupt the restart
@@ -109,11 +124,12 @@ def main(argv=None):
 
     seconds = int(time.monotonic() - started)
     took = f"{seconds // 3600:02d} hours {seconds // 60 % 60:02d} minutes, {seconds % 60:02d} seconds"
+    report.push_result(failure or "; ".join(report.errors), seconds)
     if failure:
         report.notify("[Backuparr Failed]", f"Script exited abnormally after {took}. {failure}", "alert")
         return 255
     if report.errors:
-        report.notify("[Backuparr Failed]", f"Script finished with {report.errors} error(s) after {took}.", "alert")
+        report.notify("[Backuparr Failed]", f"Script finished with {len(report.errors)} error(s) after {took}.", "alert")
         return 1
     report.notify("[Backuparr Successful]", f"Script exited normally after {took}.")
     return 0

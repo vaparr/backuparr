@@ -9,9 +9,10 @@ from . import archives, containers, shell
 
 FLASH_BACKUP = "/usr/local/emhttp/webGui/scripts/flash_backup"
 
-# Never backed up, for any app
+# Never backed up, for any app. Only patterns that fit apps in general and are always safe to lose; the rest belongs in
+# the settings of one app. No "cache/" at any depth: that is also a common name for folders with program code.
 EXCLUDE = ["profile/lock", "log/", "Log/", "logs/", "Logs/", "*.log", "log.txt", "*.log.*", "*.pid", "*.sample",
-           "*.lock", "/lock"]
+           "*.lock", "/lock", "/cache/", ".cache/", "tmp/", "*.tmp", "__pycache__/"]
 # Left for the second copy, when the container is stopped: these change while it runs
 EXCLUDE_WHILE_RUNNING = ["*.db", "*.xml", "*.dat", "*.dat.old", "*.db-*", "*.ini", "*.conf", "*.json", "*.ejs",
                          "BT_backup/", "databases/", "*.sqlite*"]
@@ -42,7 +43,7 @@ def backup_app(name, settings, opts, stopper, report):
 
     running, timeout = info["State"]["Running"], settings.stop_timeout
     report.log(f"Source Path:  {source}\nDest Path:    {live}\nRunning:      {running}\nStop Timeout: {timeout}\n"
-               f"Excludes:     {settings.exclude}\nKeep Days:    {settings.keep_days}\n")
+               f"Excludes:     {settings.exclude}\nKeep:         {archives.describe(settings)}\n")
 
     if running and timeout:
         report.log(f"{op}: RSYNC RUN 1 - before docker stop")
@@ -65,7 +66,7 @@ def backup_app(name, settings, opts, stopper, report):
         report.log(f"{op}: Docker start skipped")
 
     if opts.archive:
-        archives.archive(name, folder, settings.keep_days, opts, report)
+        archives.archive(name, folder, settings, opts, report)
     report.log(f"\nEnd Time: {time.ctime()} [Elapsed {time.monotonic() - started:.0f} Seconds]\n{line}\n")
 
 
@@ -82,7 +83,7 @@ def rsync(source, target, excludes, opts, *extra):
     return shell.run(*cmd, f"{source}/", f"{target}/").returncode
 
 
-def backup_flash(keep_days, opts, report):
+def backup_flash(keep, opts, report):
     op = "[BACKUP FLASH]"
     if opts.dry_run:
         report.log(f"{op}: Skipped in a dry run")
@@ -93,7 +94,7 @@ def backup_flash(keep_days, opts, report):
     version = re.search(r'^version="(.*)"', Path("/etc/unraid-version").read_text(), re.M).group(1)
     target = folder / f"{os.uname().nodename}-v{version}-boot-backup-{time.strftime('%Y%m%d-%H%M')}.zip"
     if _write_flash_zip(target):
-        archives.expire(folder, "*.zip", keep_days)
+        archives.prune(folder, "*.zip", keep, opts.today)
     else:
         report.error(f"{op}: flash_backup failed")
     report.log(f"{op}: Flash Backup completed.")

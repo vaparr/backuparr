@@ -1,6 +1,8 @@
-"""Log output, error count and Unraid notifications."""
+"""Log output, errors, Unraid notifications and the result for Gatus."""
 import os
 import sys
+import urllib.parse
+import urllib.request
 
 from . import shell
 
@@ -14,7 +16,8 @@ class Aborted(BaseException):
 class Report:
     def __init__(self, user_script=False):
         self.user_script = user_script
-        self.errors = 0
+        self.errors = []
+        self.gatus = {}  # url and token, set for a full run
         self.parent = os.getppid()
 
     def log(self, message="", check=True):
@@ -29,13 +32,25 @@ class Report:
         self.log(f"[WARNING] {message}")
 
     def error(self, message):
-        self.errors += 1
+        self.errors.append(message)
         self.notify("Backuparr Error", message, "alert")
 
     def notify(self, subject, text, level="normal"):
         self.log(f"{'[ERROR] ' if level == 'alert' else ''}{subject} - {text}", check=False)
         if self.user_script and os.path.exists(NOTIFY):
             shell.run(NOTIFY, "-e", "[Backuparr]", "-s", subject, "-d", text, "-i", level)
+
+    def push_result(self, problem, seconds):
+        """Tell Gatus how a full run went. Its heartbeat alerts when nothing arrives, so a failed push is only logged."""
+        if not self.gatus:
+            return
+        query = {"success": "false" if problem else "true", "duration": f"{seconds}s", "error": problem[:300]}
+        request = urllib.request.Request(f"{self.gatus['url']}?{urllib.parse.urlencode(query)}", method="POST",
+                                         headers={"Authorization": f"Bearer {self.gatus['token']}"})
+        try:
+            urllib.request.urlopen(request, timeout=10).close()
+        except (OSError, ValueError) as e:
+            self.log(f"[WARNING] [GATUS]: could not send the result: {e}", check=False)
 
     def announce_start(self):
         if os.path.exists(NOTIFY):

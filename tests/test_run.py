@@ -3,6 +3,8 @@ import contextlib
 import io
 import os
 import signal
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 from backuparr import __main__ as program
@@ -12,7 +14,7 @@ from . import Base, FakeShell
 
 
 class Run(Base):
-    def go(self, fake, *flags, settings=""):
+    def go(self, fake, *flags, settings="", only=("-n", "A")):
         (self.root / "a").mkdir(exist_ok=True)
         (self.root / config.CONFIG_NAME).write_text(settings)
         saved = {s: signal.getsignal(s) for s in program.SIGNALS}
@@ -20,8 +22,9 @@ class Run(Base):
             with mock.patch.object(shell, "run", fake), mock.patch.object(containers, "CACHE_APPDATA", self.root), \
                     mock.patch.object(containers, "USER_APPDATA", self.root), \
                     mock.patch.object(containers, "AUTOSTART", self.root / "none"), \
+                    mock.patch.object(program.backup, "backup_flash"), \
                     contextlib.redirect_stdout(io.StringIO()):
-                return program.main(["-b", str(self.root), "-n", "A", *flags])
+                return program.main(["-b", str(self.root), *only, *flags])
         finally:
             for s, handler in saved.items():
                 signal.signal(s, handler)
@@ -87,6 +90,37 @@ class Run(Base):
         fake = FakeShell()
         self.go(fake, "-u", "-o", "remote:x")
         self.assertEqual(fake.did(remote.RCLONE)[0][-2:], [str(self.root), "remote:x"])
+        self.assertIn("--max-delete", fake.did(remote.RCLONE)[0])
         fake = FakeShell()
         self.go(fake, "-s", "-o", "remote:x")
         self.assertEqual(fake.did(remote.RCLONE), [])
+
+    def test_gatus_hears_about_full_runs_only(self):
+        heard = []
+
+        class Gatus(BaseHTTPRequestHandler):
+            def do_POST(self):
+                heard.append((self.path, self.headers["Authorization"]))
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+        server = HTTPServer(("127.0.0.1", 0), Gatus)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        settings = f'[gatus]\nurl = "http://127.0.0.1:{server.server_port}/push"\ntoken = "t"'
+        self.go(FakeShell(), settings=settings)
+        self.go(FakeShell(), "-d", settings=settings, only=())
+        self.assertEqual(heard, [])
+        self.assertEqual(self.go(FakeShell(), settings=settings, only=()), 0)
+        self.assertEqual(self.go(FakeShell(rsync=23), settings=settings, only=()), 1)
+        self.assertIn("success=true", heard[0][0])
+        self.assertEqual(heard[0][1], "Bearer t")
+        self.assertIn("success=false", heard[1][0])
+        self.assertIn("RSYNC", heard[1][0])
+
+    def test_gatus_down_doesnt_fail_the_run(self):
+        settings = '[gatus]\nurl = "http://127.0.0.1:1/push"\ntoken = "t"'
+        self.assertEqual(self.go(FakeShell(), settings=settings, only=()), 0)

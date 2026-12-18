@@ -1,4 +1,6 @@
-"""The .tgz archives: making them, expiring them, and removing the backups of containers that are gone."""
+"""The .tgz archives: making them, pruning them, and removing the backups of containers that are gone."""
+import datetime
+import re
 import shutil
 import time
 
@@ -7,18 +9,15 @@ from . import shell
 DAY = 86400
 
 
-def archive(name, folder, keep_days, opts, report):
+def archive(name, folder, keep, opts, report):
     op, live, archives = "[ARCHIVE]", folder / "Live", folder / "Archive"
     target = archives / f"{name}-{opts.today}.tgz"
-    keep_days = keep_days or 1
     if opts.dry_run:
         report.log(f"{op}: Would archive to {target} unless unchanged")
         return
     archives.mkdir(exist_ok=True)
     for leftover in archives.glob("*.partial"):
         leftover.unlink()
-    if not opts.incremental:
-        expire(archives, "*.tgz", keep_days)
 
     manifest_file = archives / ".manifest"
     manifest = fingerprint(live) if opts.incremental else None
@@ -37,8 +36,7 @@ def archive(name, folder, keep_days, opts, report):
             partial.replace(target)
             if manifest:
                 manifest_file.write_text(manifest + "\n")
-    if opts.incremental:  # an app that doesn't change keeps its last archive
-        expire(archives, "*.tgz", keep_days, keep=newest(archives))
+    prune(archives, "*.tgz", keep, opts.today)
 
 
 def fingerprint(live):
@@ -48,8 +46,19 @@ def fingerprint(live):
     return shell.run("bash", "-c", command, cwd=live, check=True, capture_output=True, text=True).stdout.strip()
 
 
-def newest(archives):
-    return max(archives.glob("*.tgz"), key=lambda p: p.stat().st_mtime, default=None)
+def date_of(path):
+    """The date in an archive's or flash zip's name, else that of its last change."""
+    found = re.findall(r"(\d{4})-?(\d\d)-?(\d\d)", path.name)
+    try:
+        return datetime.date(*map(int, found[-1]))
+    except (IndexError, ValueError):
+        return datetime.date.fromtimestamp(path.stat().st_mtime)
+
+
+def newest(folder, pattern="*.tgz", until=datetime.date.max):
+    """The archive that was current on that day."""
+    return max((p for p in folder.glob(pattern) if date_of(p) <= until), key=lambda p: (date_of(p), p.name),
+               default=None)
 
 
 def age(path):
@@ -57,10 +66,30 @@ def age(path):
     return (time.time() - path.lstat().st_mtime) // DAY
 
 
-def expire(folder, pattern, days, keep=None):
+def days_to_keep(keep, today):
+    """The last keep_days days, the last keep_weeks Sundays and the last day of each of the last keep_months months."""
+    day = datetime.timedelta(days=1)
+    days = [today - n * day for n in range((keep.keep_days or 1) + 1)]
+    sunday = today - today.isoweekday() % 7 * day
+    days += [sunday - 7 * n * day for n in range(keep.keep_weeks)]
+    end = today
+    for _ in range(keep.keep_months):
+        end = end.replace(day=1) - day
+        days.append(end)
+    return days
+
+
+def prune(folder, pattern, keep, today):
+    """Keep the archive that was current on each day to keep. An unchanged app gets no new archive, so its last one can
+    be old and still be the version from yesterday: the archive's own age says nothing."""
+    wanted = {newest(folder, pattern, day) for day in days_to_keep(keep, today)}
     for path in folder.glob(pattern):
-        if path != keep and age(path) > days:
+        if path not in wanted and date_of(path) <= today:
             path.unlink()
+
+
+def describe(keep):
+    return f"{keep.keep_days or 1} days, {keep.keep_weeks} weeks, {keep.keep_months} months"
 
 
 def cleanup_removed(names, days, opts, report):

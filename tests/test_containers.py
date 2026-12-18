@@ -12,10 +12,15 @@ class Containers(Base):
                   {"Source": "/mnt/cache/appdata/dumbpad"}]
         with mock.patch.object(containers, "CACHE_APPDATA", self.root):
             self.assertEqual(containers.pick_source("DumbPad", mounts), Path("/mnt/cache/appdata/dumbpad"))
-            self.assertEqual(containers.pick_source("other", mounts), Path("/mnt/cache/appdata/plex/Logs"))
+            self.assertEqual(containers.pick_source("other", mounts), Path("/mnt/cache/appdata/plex"))
             self.assertIsNone(containers.pick_source("x", mounts[:1]))
             (self.root / "DumbPad").mkdir()
             self.assertEqual(containers.pick_source("DumbPad", mounts), Path("/mnt/user/appdata/DumbPad"))
+
+    def test_source_is_the_whole_appdata_folder(self):
+        for source in ("/mnt/user/appdata/litellm/config.yaml", "/mnt/user/appdata/litellm/a/b", "/mnt/user/appdata/litellm"):
+            self.assertEqual(containers.pick_source("LiteLLM", [{"Source": source}]), Path("/mnt/user/appdata/litellm"))
+        self.assertIsNone(containers.pick_source("x", [{"Source": "/mnt/user/appdata"}]))
 
     def test_order(self):
         prefs = self.root / "userprefs.cfg"

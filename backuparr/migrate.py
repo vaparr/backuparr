@@ -111,9 +111,11 @@ def own_comments(text):
 
 def render(apps, comments):
     lines = ["# backuparr settings. Only exceptions are listed: an app that isn't here gets the defaults",
-             "# (or its preset from presets.toml). Settings: backup, stop_timeout, force_start, keep_days, exclude.",
+             "# (or its preset from presets.toml). Settings: backup, stop_timeout, force_start, exclude,",
+             "# keep_days, keep_weeks, keep_months.",
              "# stop_timeout = 0 backs the app up without stopping it. See README.md.", "",
-             "[defaults]", "# stop_timeout = 30", "# keep_days = 3  (the -y flag overrides this)"]
+             "[defaults]", "# stop_timeout = 30", "# keep_days = 3  (the -y flag overrides this)",
+             "# keep_weeks = 0", "# keep_months = 0"]
     for name, settings in apps.items():
         key = name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else _toml(name)
         lines += ["", *(f"# {c}" for c in comments.get(name, [])), f"[apps.{key}]"]
