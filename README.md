@@ -1,61 +1,60 @@
 # backuparr
-Backup dockers from unraid efficiently
 
+Back up Unraid docker appdata and the flash drive: copy each container's appdata while it runs, stop it briefly to
+copy what changed, start it again, then optionally archive and upload.
 
-Looking for help on writing the readme.  Please create an issue if you have ideas on what to add, or submit a PR!
+Needs Python 3.11 or later on Unraid (a plugin provides it); no other packages. Run `backuparr.sh`, which checks that
+and starts `backuparr.py`. `user.script.sh` is an example for the User Scripts plugin.
 
-        echo Options:
-        echo "-d : Dry Run"
-        echo "-v : Verbose"
-        echo "-s : Skip OneDrive Upload"
-        echo "-a : Archive live backup to tgz (configure ARCHIVE_DAYS in DockerName-backup.conf)"
-        echo "-c : Create Backup.config files only"
-        echo "-n [docker] : Only backup this single docker"
-        echo "-u : Use when calling from Unraid User.Scripts to adjust output to not flood logs"
-        echo "-b : Backup location (Default: /mnt/user/backup)"
-        echo "-o : OneDrive location (configure in rclone)"
-        echo "-y : Sets the number of archive days. Defaults to 3, can be overridden in .conf"
-        echo "-i : With -a, skip the archive when nothing changed since the last one; the newest archive is always kept"
-        echo "-r [days] : Delete the backup folder of a removed container once it is older than this many days"
+| Flag | Meaning |
+|---|---|
+| `-b path` | Backup location (default `/mnt/user/backup`) |
+| `-n docker` | Only back up this container (no flash backup, no `-r`; `-o` still uploads the whole backup location) |
+| `-a` | Archive each backup to `Docker/<name>/Archive/<name>-<date>.tgz` |
+| `-i` | With `-a`: no new archive when nothing changed since the last one; the newest archive is always kept |
+| `-y days` | Days to keep archives and flash zips (default 3) |
+| `-r days` | Delete the backup folder of a removed container once nothing in it is newer than this |
+| `-o remote` | Upload archives, flash zips and settings with `rclone sync` (not the `Live` copies) |
+| `-s` | Skip the upload |
+| `-d` | Dry run |
+| `-c` | Only create `backuparr.toml` |
+| `-u` | Run from User Scripts: Unraid notifications, less output |
+| `-v` | Verbose |
 
-With `-a -i`, a container whose files didn't change since its last archive gets no new archive, so `-o`
-uploads nothing new for it; the newest archive's date says when it last changed. Archives older than
-ARCHIVE_DAYS are deleted, except the newest one.
+Exit code: 0 fine, 1 finished with errors, 255 stopped early. A container that backuparr stopped is started again in
+every case.
 
-With `-r 30`, the backup folder of a container that no longer exists (`docker ps -a`) is deleted once
-nothing in it is newer than 30 days. Nothing is deleted if Docker returns no containers.
+## Settings
 
-The script exits non-zero (and sends an Unraid alert) when any rsync, tar or rclone step failed.
+`backuparr.toml` in the backup location lists only the exceptions:
 
+```toml
+[defaults]
+stop_timeout = 30   # seconds before docker kills the container
+keep_days = 3       # the -y flag overrides this
 
-Clone repro, and run backuparr.sh -c
+[apps.my-app]
+backup = false
 
-This will create the .conf files in /mnt/user/backup/Docker/<name>/<name>-backup.conf
+[apps.qbittorrent]
+stop_timeout = 0    # back up without stopping it
+force_start = true  # start it afterwards even if it wasn't running
 
-It will look like this by default:
+[apps.radarr]
+keep_days = 7
+exclude = ["MediaCover", "cache/", "*.tmp"]   # rsync patterns
+```
 
-<p>  # docker timeout before force kill. Set to 0 to not stop the docker when backing it up</p>
-<p>  #TIMEOUT=30</p>
-<p></p>
-<p>  #false will prevent the docker from being backed up. Default True</p>
-<p>  #BACKUP="false"</p>
-<p></p>
-<p>  #true will start the docker even if it wasnt running when the backup started</p>
-<p>  #FORCESTART="true"</p>
-<p></p>
-<p>  #Per Docker Excludes</p>
-<p>  #EXCLUDES=(data/metadata cache/ '\*.tmp')</p>
-<p></p>
- <p> #Number of Archive tarred backups</p>
- <p> #ARCHIVE_DAYS=3</p>
+An app that isn't listed uses its entry in `presets.toml`, if there is one, and otherwise the defaults. Listing an app
+replaces its preset. A mistake in the file stops the run before any container is touched.
 
-This is where you can override the defaults.  For example, if you change
+## Moving from the shell version
 
-  \#TIMEOUT=30
+Nothing to do: the first run creates `backuparr.toml` from the `<name>-backup.conf` files, then checks that it gives
+the same settings. Use `-d` to see the result without writing it. The old files are left in place but no longer read;
+you get a warning if one is changed later. A setting backuparr doesn't know is reported, and a file that isn't valid
+stops the run.
 
-to
+## Tests
 
-  TIMEOUT=0
-
-this will tell the script NOT to stop the container before backing it up.  This is useful if you are sure no files are going to change while the backup is running.
-
+On Linux: `python3 -m unittest test_backuparr -v`

@@ -1,0 +1,53 @@
+# Built-in settings for well-known apps, used when backuparr.toml has no [apps.<name>] table for them.
+
+[apps.Firefox]
+stop_timeout = 0
+keep_days = 0
+exclude = ["cache2"]
+
+[apps.JDownloader2]
+exclude = ["*.tmp", "*.zip.backup"]
+
+[apps.P3R-Firefox-Browser]
+stop_timeout = 0
+keep_days = 0
+exclude = ["cache2"]
+
+[apps.binhex-krusader]
+keep_days = 0
+exclude = ["*-runtime", ".icons", "*.tmp"]
+
+[apps.binhex-makemkv]
+stop_timeout = 0
+keep_days = 0
+exclude = [".icons", "*.tmp"]
+
+[apps.binhex-qbittorrentvpn]
+stop_timeout = 0
+force_start = true
+exclude = ["downloads/", "cache/", "*.tmp", "*.fastresume"]
+
+[apps.jellyfin]
+exclude = ["data/metadata", "cache/"]
+
+[apps.letsencrypt]
+force_start = true
+exclude = ["fail2ban/filter.d"]
+
+[apps.nextcloud]
+stop_timeout = 0
+force_start = true
+exclude = ["www/nextcloud"]
+
+[apps.organizrv2]
+exclude = ["Dashboard"]
+
+[apps.plex]
+exclude = [
+    "Plex?Media?Server/Cache",
+    "Plex?Media?Server/Media",
+    "Plex?Media?Server/Metadata",
+    "Plex?Media?Server/Crash?Reports",
+    "Caches/",
+    "*.db-20*",
+]
