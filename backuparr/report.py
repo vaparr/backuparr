@@ -44,7 +44,9 @@ class Report:
         """Tell Gatus how a full run went. Its heartbeat alerts when nothing arrives, so a failed push is only logged."""
         if not self.gatus:
             return
-        query = {"success": "false" if problem else "true", "duration": f"{seconds}s", "error": problem[:300]}
+        # one line without backslashes: Gatus puts the text in a JSON alert and escapes only the quotes
+        text = " ".join(problem.replace("\\", "/").split())[:300]
+        query = {"success": "false" if problem else "true", "duration": f"{seconds}s", "error": text}
         request = urllib.request.Request(f"{self.gatus['url']}?{urllib.parse.urlencode(query)}", method="POST",
                                          headers={"Authorization": f"Bearer {self.gatus['token']}"})
         try:
