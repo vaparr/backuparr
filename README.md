@@ -15,6 +15,17 @@ Looking for help on writing the readme.  Please create an issue if you have idea
         echo "-b : Backup location (Default: /mnt/user/backup)"
         echo "-o : OneDrive location (configure in rclone)"
         echo "-y : Sets the number of archive days. Defaults to 3, can be overridden in .conf"
+        echo "-i : With -a, skip the archive when nothing changed since the last one; the newest archive is always kept"
+        echo "-r [days] : Delete the backup folder of a removed container once it is older than this many days"
+
+With `-a -i`, a container whose files didn't change since its last archive gets no new archive, so `-o`
+uploads nothing new for it; the newest archive's date says when it last changed. Archives older than
+ARCHIVE_DAYS are deleted, except the newest one.
+
+With `-r 30`, the backup folder of a container that no longer exists (`docker ps -a`) is deleted once
+nothing in it is newer than 30 days. Nothing is deleted if Docker returns no containers.
+
+The script exits non-zero (and sends an Unraid alert) when any rsync, tar or rclone step failed.
 
 
 Clone repro, and run backuparr.sh -c

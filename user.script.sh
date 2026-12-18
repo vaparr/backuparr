@@ -18,6 +18,8 @@ trap "kill -- $$" exit SIGINT SIGTERM SIGHUP SIGPIPE SIGQUIT
         echo "-b : Backup location (Default: /mnt/user/backup)"
         echo "-o : OneDrive location (configure in rclone)"
         echo "-y : Sets the number of archive days. Defaults to 3, can be overridden in .conf"
+        echo "-i : With -a, skip the archive when nothing changed since the last one"
+        echo "-r [days] : Delete the backup folder of a removed container after this many days"
 
 [ ! -d $REPO_LOCATION ] && mkdir -p $REPO_LOCATION && cd $REPO_LOCATION && git clone $REPO_URL
 cd $REPO_LOCATION/$REPO_NAME && git fetch --all && git reset --hard origin/master && git pull --ff-only

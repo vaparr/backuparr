@@ -20,8 +20,11 @@ skip_onedrive=0
 docker_name=""
 STOPPED_DOCKER=""
 archive_backups=0
+incremental=0
+REMOVED_DAYS=""
+ERRORS=0
 
-while getopts "h?cufdvsan:b:o:y:" opt; do
+while getopts "h?cufdvsain:b:o:y:r:" opt; do
     case "$opt" in
     h | \?)
         echo Options:
@@ -35,7 +38,15 @@ while getopts "h?cufdvsan:b:o:y:" opt; do
         echo "-b : Backup location"
         echo "-o : OneDrive location (configure in rclone)"
         echo "-y : Sets the number of archive days. Defaults to 3, can be overridden in .conf"
+        echo "-i : With -a, skip the archive when nothing changed since the last one; the newest archive is always kept"
+        echo "-r [days] : Delete the backup folder of a removed container once it is older than this many days"
         exit 0
+        ;;
+    i)
+        incremental=1
+        ;;
+    r)
+        REMOVED_DAYS=${OPTARG}
         ;;
     c)
         create_only=1
@@ -94,6 +105,9 @@ function ExitFunc() {
     if [[ ! "$SUCCESS" == "true" ]]; then
         NotifyError "[Backuparr Failed]" "Script exited abnormally after $time_m."
         exit 255
+    elif [[ $ERRORS -gt 0 ]]; then
+        NotifyError "[Backuparr Failed]" "Script finished with $ERRORS error(s) after $time_m."
+        exit 1
     else
         NotifyInfo "[Backuparr Successful]" "Script exited normally after $time_m."
         exit 0
@@ -142,6 +156,7 @@ function LogWarning() {
 }
 
 function LogError() {
+    ((ERRORS++))
     echo "[ERROR] $@"
     NotifyError "Backuparr Error" "$@"
 }
@@ -236,6 +251,31 @@ function archive_docker() {
 
     [ ! -d $A_PATH ] && mkdir -p $A_PATH
 
+    if [ "$incremental" == "1" ]; then
+        # Fingerprint of the live copy: path, size, mtime and mode of everything in it (rsync -a keeps mtimes)
+        local manifest=$(cd $D_PATH && find . -mindepth 1 -printf '%P\t%s\t%T@\t%m\n' | sort | md5sum | cut -f 1 -d " ")
+        local newest=$(ls -t $A_PATH/*.tgz 2>/dev/null | head -1)
+        if [ -n "$newest" ] && [ "$manifest" == "$(cat $A_PATH/.manifest 2>/dev/null)" ]; then
+            LogInfo "$op: Skipped. Unchanged since $(basename $newest)"
+        elif [ -f $A_FILE ]; then
+            LogInfo $op: Skipped. Archive exists for $now.
+        else
+            LogInfo $op: Archiving to $A_FILE. This may take some time...
+            if [[ "$dry_run" == "0" ]]; then
+                if tar -czf $A_FILE -C $D_PATH .; then
+                    echo "$manifest" >$A_PATH/.manifest
+                else
+                    rm -f $A_FILE
+                    LogError "$op: tar failed"
+                fi
+            fi
+        fi
+        # Age out old archives, but never the newest: an app that doesn't change keeps its last archive
+        newest=$(ls -t $A_PATH/*.tgz 2>/dev/null | head -1)
+        [ "$dry_run" == "0" ] && [ -n "$newest" ] && find $A_PATH -mtime +${ARCHIVE_DAYS} -name '*.tgz' ! -name "$(basename $newest)" -delete
+        return
+    fi
+
     [ "$dry_run" == "0" ] && [ -d $A_PATH ] && find $A_PATH -mtime +${ARCHIVE_DAYS} -name '*.tgz' -delete
 
     LogInfo $op: Archiving to $A_FILE. This may take some time...
@@ -244,6 +284,7 @@ function archive_docker() {
         if [[ "$dry_run" == "0" ]]; then
             tar -czf $A_FILE -C $D_PATH .
             if [[ $? -ne 0 ]]; then
+                rm -f $A_FILE
                 LogError "$op: tar failed"
             fi
         fi
@@ -251,6 +292,35 @@ function archive_docker() {
         [ -f $A_FILE ] && LogInfo $op: Skipped. Archive exists for $now.
         [ ! -f $A_FILE ] && LogInfo $op: Skipped. NUM_DAILY [$ARCHIVE_DAYS]
     fi
+}
+
+# Delete the backup folders of containers that no longer exist, once nothing in them is newer than -r days
+function CleanupRemoved() {
+    local op="[CLEANUP]"
+    [[ "$REMOVED_DAYS" == "" || "$create_only" == "1" ]] && return
+
+    local all=$(docker ps -a --format '{{.Names}}')
+    if [ "$all" == "" ]; then
+        LogWarning "$op: Docker returned no containers. Skipping cleanup."
+        return
+    fi
+
+    for dir in "$BACKUP_LOCATION"/Docker/*/; do
+        local name=$(basename "$dir")
+        [ -z "$name" ] && continue
+        grep -qxF "$name" <<<"$all" && continue
+        # Live is touched on every backup and archives are new files, so this finds the last backup
+        if [ -n "$(find "$dir" -mindepth 1 -maxdepth 2 -mtime -$REMOVED_DAYS -print -quit)" ]; then
+            LogVerbose "$op: $name: container removed, keeping its backup for now"
+            continue
+        fi
+        if [ "$dry_run" == "1" ]; then
+            LogInfo "$op: Would delete $dir (container removed, no backup in $REMOVED_DAYS days)"
+        else
+            LogInfo "$op: Deleting $dir (container removed, no backup in $REMOVED_DAYS days)"
+            rm -rf -- "$BACKUP_LOCATION/Docker/$name" || LogError "$op: could not delete $dir"
+        fi
+    done
 }
 
 function backup_docker() {
@@ -338,7 +408,11 @@ function backup_docker() {
     LogInfo $op: RSYNC RUN 2 - Run rsync to copy files AFTER docker stop
     LogVerbose $op: rsync -a $PROGRESS -h ${full_excludes[@]} --delete --delete-excluded $DRYRUN $S_PATH/ $D_PATH/
     rsync -a $PROGRESS -h ${full_excludes[@]} --delete --delete-excluded $DRYRUN $S_PATH/ $D_PATH/
-    if [[ $? -ne 0 ]]; then
+    local rc=$?
+    if [[ $rc -eq 24 ]]; then
+        # files vanished during the copy: normal for a container that keeps running (TIMEOUT=0)
+        LogWarning "$op: RSYNC RUN 2: some source files vanished during the copy"
+    elif [[ $rc -ne 0 ]]; then
         LogError "$op: RSYNC RUN 2 Failed"
     fi
 
@@ -398,25 +472,16 @@ function BackupFlash() {
 function GetDockerList() {
 
     local containers=""
-
-    if [[ -f /boot/config/plugins/dockerMan/userprefs.cfg ]]; then
-        containers=$(cat /boot/config/plugins/dockerMan/userprefs.cfg | cut -f 2 -d \" | egrep -v "\-folder$" | egrep -v "^folder-")
-    fi
     local containers_from_docker=$(docker ps -a | awk '{if(NR>1) print $NF}' | sort -f)
 
-    if [[ "$containers" != "" ]]; then
-        echo $containers
-        for container_from_docker in $containers_from_docker; do
-            local already_found=$(echo $containers | egrep $container_from_docker)
-            if [ "$already_found" == "" ]; then
-               echo $container_from_docker
-            fi
-        done
-    else
-       echo $containers_from_docker
+    if [[ -f /boot/config/plugins/dockerMan/userprefs.cfg ]]; then
+        # Unraid's display order. It can still list removed containers: keep only ones that exist,
+        # or their saved docker config gets overwritten with an empty one on every run.
+        containers=$(cat /boot/config/plugins/dockerMan/userprefs.cfg | cut -f 2 -d \" | egrep -v "\-folder$" | egrep -v "^folder-" | grep -Fxf <(echo "$containers_from_docker"))
     fi
 
-
+    echo $containers
+    echo "$containers_from_docker" | grep -Fvxf <(echo "$containers")
 }
 
 
@@ -454,6 +519,8 @@ else
         echo
     fi
 fi
+
+CleanupRemoved
 
 echo "---- Backup Complete [$(date)] ----"
 echo ""
