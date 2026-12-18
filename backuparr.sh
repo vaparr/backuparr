@@ -215,7 +215,12 @@ function start_docker() {
 
 function create_config() {
     local op="[CONFIG]"
-    [[ "$dry_run" == "1" ]] && LogInfo "$op: Skipping config create in DryRun" && return
+    if [[ "$dry_run" == "1" ]]; then
+        # Still honour an existing config (BACKUP, TIMEOUT, EXCLUDES...), so a dry run shows what a real run does
+        [ -f $T_PATH/$CONF_NAME ] && LogInfo "$op: Load Variables from $T_PATH/$CONF_NAME" && . $T_PATH/$CONF_NAME
+        LogInfo "$op: Skipping config create in DryRun"
+        return
+    fi
 
     [ ! -d $T_PATH ] && mkdir -p $T_PATH
 
