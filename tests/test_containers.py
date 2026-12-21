@@ -1,7 +1,7 @@
 from pathlib import Path
 from unittest import mock
 
-from backuparr import containers
+from backuparr import config, containers
 
 from . import Base
 
@@ -28,3 +28,16 @@ class Containers(Base):
             self.assertEqual(containers.in_unraid_order(["abc", "plex"]), ["abc", "plex"])
             prefs.write_text('0="folder-x"\n1="plex"\n2="gone"\n3="abc"\n')
             self.assertEqual(containers.in_unraid_order(["abc", "new", "plex"]), ["plex", "abc", "new"])
+
+    def test_groups(self):
+        def groups(names, **depends_on):
+            return containers.groups(names.split(), {n: depends_on.get(n, []) for n in names.split()})
+        self.assertEqual(groups("a b c"), [["a"], ["b"], ["c"]])
+        self.assertEqual(groups("ha x db", ha=["db"]), [["x"], ["db", "ha"]])
+        self.assertEqual(groups("db x ha", ha=["db"]), [["x"], ["db", "ha"]])
+        self.assertEqual(groups("web app db", web=["app"], app=["db"]), [["db", "app", "web"]])
+        shared, = groups("a b db", a=["db"], b=["db"])  # b joins two that aren't linked yet when it comes last
+        self.assertEqual((shared[0], sorted(shared)), ("db", ["a", "b", "db"]))
+        for wrong in ({"a": ["bd"]}, {"a": ["a"]}, {"a": ["b"], "b": ["a"]}):
+            with self.subTest(wrong), self.assertRaises(config.ConfigError):
+                groups("a b", **wrong)

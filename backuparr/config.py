@@ -20,10 +20,11 @@ class Settings:
     keep_weeks: int = 0  # also the last archive of this many weeks
     keep_months: int = 0  # and of this many months
     exclude: list[str] = field(default_factory=list)
+    depends_on: list[str] = field(default_factory=list)  # containers this one needs, such as its database
 
 
 KEEP_KEYS = {"keep_days": int, "keep_weeks": int, "keep_months": int}
-APP_KEYS = {"backup": bool, "stop_timeout": int, "force_start": bool, "exclude": list, **KEEP_KEYS}
+APP_KEYS = {"backup": bool, "stop_timeout": int, "force_start": bool, "exclude": list, "depends_on": list, **KEEP_KEYS}
 SECTIONS = {"defaults": {"stop_timeout": int, **KEEP_KEYS}, "flash": KEEP_KEYS, "gatus": {"url": str, "token": str}}
 
 
@@ -62,8 +63,8 @@ def _check(values, allowed, where):
             raise ConfigError(f"{where}: '{key}' must be {allowed[key].__name__}")
         if allowed[key] is int and value < 0:
             raise ConfigError(f"{where}: '{key}' can't be negative")
-        if key == "exclude" and not all(isinstance(v, str) and v for v in value):
-            raise ConfigError(f"{where}: 'exclude' must be a list of non-empty strings")
+        if allowed[key] is list and not all(isinstance(v, str) and v for v in value):
+            raise ConfigError(f"{where}: '{key}' must be a list of non-empty strings")
 
 
 def default_settings(config, keep_days=None):

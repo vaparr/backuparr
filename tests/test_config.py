@@ -15,7 +15,7 @@ class Config(Base):
 
     def test_mistakes_are_errors(self):
         for text in ("[apps.a]\nbakup = false", '[apps.a]\nbackup = "false"', "[apps.a]\nkeep_days = true",
-                     '[apps.a]\nexclude = "x"', "[apps.a]\nkeep_days = -1", "[app.a]\nbackup = false", "[apps.a",
+                     '[apps.a]\nexclude = "x"', '[apps.a]\ndepends_on = "x"', "[apps.a]\ndepends_on = [1]", "[apps.a]\nkeep_days = -1", "[app.a]\nbackup = false", "[apps.a",
                      "[defaults]\nbackup = false", '[gatus]\nurl = "x"', "[flash]\nexclude = []", "flash = 1"):
             with self.subTest(text), self.assertRaises(config.ConfigError):
                 config.parse(text, "t")

@@ -77,3 +77,32 @@ class FakeShell:
 
     def did(self, *start):
         return [c for c in self.calls if c[:len(start)] == list(start)]
+
+
+class FakeGroup(FakeShell):
+    """The same for several containers. broken: 'docker start' has no effect on these."""
+
+    def __init__(self, *names, broken=(), rsync=0):
+        super().__init__(rsync=rsync)
+        self.states, self.broken = dict.fromkeys(names, True), broken
+
+    def __call__(self, *cmd, **kwargs):
+        name = str(cmd[-1])
+        if name in self.states:
+            self.running = self.states[name]
+        done = super().__call__(*cmd, **kwargs)
+        if name in self.states and not (cmd[1] == "start" and name in self.broken):
+            self.states[name] = self.running
+        if cmd[:2] == ("docker", "ps"):
+            done.stdout = "\n".join(self.states)
+        return done
+
+    def story(self):
+        """What happened to which container, in short: copy, stop, final (copy), start."""
+        words = []
+        for c in self.calls:
+            if c[0] == "rsync":
+                words.append(f"{'final' if '--delete' in c else 'copy'} {c[-1].split('/')[-3]}")
+            elif c[1] in ("stop", "start"):
+                words.append(f"{c[1]} {c[-1]}")
+        return words

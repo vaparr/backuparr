@@ -9,7 +9,7 @@ and starts the program in `backuparr/`. `user.script.sh` is an example for the U
 | Flag | Meaning |
 |---|---|
 | `-b path` | Backup location (default `/mnt/user/backup`) |
-| `-n docker` | Only back up this container (no flash backup, `-r`, archive check or Gatus result; `-o` still uploads the whole backup location) |
+| `-n docker` | Only back up this container, and those linked to it by `depends_on` (no flash backup, `-r`, archive check or Gatus result; `-o` still uploads the whole backup location) |
 | `-a` | Archive each backup to `Docker/<name>/Archive/<name>-<date>.tgz`, and check one app's archive per run |
 | `-i` | With `-a`: no new archive when nothing changed since the last one |
 | `-y days` | Days to keep archives and flash zips (default 3); wins over `[defaults]` |
@@ -57,7 +57,16 @@ force_start = true  # start it afterwards even if it wasn't running
 [apps.radarr]
 keep_months = 12
 exclude = ["MediaCover"]   # rsync patterns
+
+[apps.homeassistant]
+depends_on = ["mariadb"]   # containers it needs
 ```
+
+**`depends_on`** is for an app and its database: a copy of one doesn't fit a copy of the other from a later moment, and
+the app shouldn't run while its database is stopped. They are backed up as a group: everything is copied while it runs;
+the apps are stopped, then the database; the database is copied and started, then the apps. An app with
+`stop_timeout = 0` still keeps running, with a warning. To restore such an app, restore its database too, with the same
+`--date`. A name that doesn't exist, or a circle, stops the run before any container is touched.
 
 An app that isn't listed uses its entry in `presets.toml`, if there is one, and otherwise the defaults. Listing an app
 replaces its preset. A mistake in the file stops the run before any container is touched.

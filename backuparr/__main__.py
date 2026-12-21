@@ -27,7 +27,8 @@ def parse_args(argv=None):
     switch("-c", "config_only", f"only create {config.CONFIG_NAME}")
     switch("-u", "user_script", "run from Unraid User Scripts: notifications, less output")
     switch("-f", "ignored", argparse.SUPPRESS)  # accepted and ignored, as before
-    p.add_argument("-n", dest="only", metavar="docker", help="only back up this container")
+    p.add_argument("-n", dest="only", metavar="docker", help="only back up this container, and those linked "
+                                                               "to it by depends_on")
     p.add_argument("-b", dest="location", metavar="path", type=Path, default="/mnt/user/backup",
                    help="backup location (default: %(default)s)")
     p.add_argument("-o", dest="remote", metavar="remote", default="", help="OneDrive location (configure in rclone)")
@@ -72,20 +73,20 @@ def back_up(opts, stopper, report):
         report.gatus = settings["gatus"]
 
     names = containers.names()
+    apps = {n: config.settings_for(n, settings, presets, opts.keep_days) for n in names}
+    groups = containers.groups(containers.in_unraid_order(names), {n: app.depends_on for n, app in apps.items()})
     if opts.only:
-        chosen = [n for n in names if n.lower() == opts.only.lower()]
-        if not chosen:
+        groups = [g for g in groups if opts.only.lower() in map(str.lower, g)]
+        if not groups:
             report.warn(f"Could not find {opts.only}. Run docker ps -a command to check.")
     else:
         backup.backup_flash(config.flash_settings(settings, opts.keep_days), opts, report)
-        chosen = containers.in_unraid_order(names)
 
-    for name in chosen:
+    for group in groups:
         try:
-            app = config.settings_for(name, settings, presets, opts.keep_days)
-            backup.backup_app(name, app, opts, stopper, report)
+            backup.backup_group(group, apps, opts, stopper, report)
         except (OSError, subprocess.CalledProcessError) as e:  # one app's problem doesn't stop the others
-            report.error(f"[BACKUP DOCKER]: {name}: {e}")
+            report.error(f"[BACKUP DOCKER]: {', '.join(group)}: {e}")
         finally:
             stopper.start_stopped()
 
@@ -117,10 +118,7 @@ def main(argv=None):
         failure = f"{type(e).__name__}: {e}"
     for s in SIGNALS:  # nothing may interrupt the restart
         signal.signal(s, signal.SIG_IGN)
-    try:
-        stopper.start_stopped()
-    except (OSError, subprocess.CalledProcessError) as e:
-        report.error(f"[DOCKER START]: {stopper.stopped}: {e}")
+    stopper.start_stopped()
 
     seconds = int(time.monotonic() - started)
     took = f"{seconds // 3600:02d} hours {seconds // 60 % 60:02d} minutes, {seconds % 60:02d} seconds"

@@ -1,11 +1,15 @@
-"""Back up one container's appdata, and the flash drive."""
+"""Back up the appdata of containers, and the flash drive."""
+import contextlib
 import os
 import re
 import shutil
+import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import archives, containers, shell
+from .config import Settings
 
 FLASH_BACKUP = "/usr/local/emhttp/webGui/scripts/flash_backup"
 
@@ -18,56 +22,117 @@ EXCLUDE_WHILE_RUNNING = ["*.db", "*.xml", "*.dat", "*.dat.old", "*.db-*", "*.ini
                          "BT_backup/", "databases/", "*.sqlite*"]
 
 
-def backup_app(name, settings, opts, stopper, report):
-    """Copy while it runs, stop it, copy what changed, start it, archive."""
-    op, line, started = "[BACKUP DOCKER]", "=" * 65, time.monotonic()
-    report.log(f"{line}\nDocker: {name} [Start Time: {time.ctime()}]\n{line}")
+OP, LINE = "[BACKUP DOCKER]", "=" * 65
 
-    folder = opts.location / "Docker" / name
-    live = folder / "Live"
+
+@dataclass
+class Job:
+    """One container of a group."""
+    name: str
+    settings: Settings
+    folder: Path
+    running: bool
+    source: Path | None  # None: nothing to copy
+
+    @property
+    def live(self):
+        return self.folder / "Live"
+
+
+def backup_group(names, apps, opts, stopper, report):
+    """Back up containers that depend on each other (usually there is just one) from one moment: copy while they run,
+    stop them all, copy what changed, start them, archive. names: what the others need comes first."""
+    started = time.monotonic()
+    if len(names) > 1:
+        report.log(f"{LINE}\nTogether, because of depends_on: {', '.join(names)}")
+    jobs = []
+    for name in names:
+        with one_app(name, report):
+            jobs.append(prepare(name, apps[name], opts, report))
+
+    stopping = set()
+    for job in jobs:
+        without = stopping.intersection(job.settings.depends_on)
+        if not job.running or not (job.source or without):
+            continue
+        if job.settings.stop_timeout:
+            stopping.add(job.name)
+        elif without:
+            report.warn(f"{OP}: {job.name} keeps running without {', '.join(without)}, because its stop_timeout is 0")
+
+    for job in jobs:
+        if not job.source:
+            continue
+        if job.name in stopping:
+            report.log(f"{OP}: RSYNC RUN 1 - before docker stop: {job.name}")
+            if rsync(job.source, job.live, EXCLUDE + EXCLUDE_WHILE_RUNNING + job.settings.exclude, opts):
+                report.warn(f"{OP}: RSYNC RUN 1 failed for {job.name}")
+        else:
+            report.log(f"{OP}: Not stopping {job.name}: running is {job.running}, "
+                       f"timeout is {job.settings.stop_timeout}")
+    for job in reversed(jobs):
+        if job.name in stopping:
+            stopper.stop(job.name, job.settings.stop_timeout)
+
+    copied = []
+    for job in jobs:  # each starts right after its own copy, so a database is up before the apps that need it
+        if job.source:
+            with one_app(job.name, report):
+                copy_stopped(job, opts, report)
+                copied.append(job)
+        if job.name in stopping or job.source and (job.settings.force_start or containers.autostarts(job.name)):
+            stopper.start(job.name)
+        elif job.source:
+            report.log(f"{OP}: Docker start skipped: {job.name}")
+
+    for job in copied if opts.archive else []:
+        with one_app(job.name, report):
+            archives.archive(job.name, job.folder, job.settings, opts, report)
+    report.log(f"\nEnd Time: {time.ctime()} [Elapsed {time.monotonic() - started:.0f} Seconds]\n{LINE}\n")
+
+
+@contextlib.contextmanager
+def one_app(name, report):
+    """One app's problem doesn't stop the others in its group."""
+    try:
+        yield
+    except (OSError, subprocess.CalledProcessError) as e:
+        report.error(f"{OP}: {name}: {e}")
+
+
+def prepare(name, settings, opts, report):
+    """Save the container's configuration and find out what to copy."""
+    report.log(f"{LINE}\nDocker: {name} [Start Time: {time.ctime()}]\n{LINE}")
     details, info = containers.inspect(name)
+    job = Job(name, settings, opts.location / "Docker" / name, info["State"]["Running"], None)
     if not opts.dry_run:
-        folder.mkdir(parents=True, exist_ok=True)
-        shell.write_atomic(folder / f"{name}-dockerconfig.json", details)
+        job.folder.mkdir(parents=True, exist_ok=True)
+        shell.write_atomic(job.folder / f"{name}-dockerconfig.json", details)
 
     if not settings.backup:
-        report.log(f"{op}: Skipping Docker {name}\n")
-        return
+        report.log(f"{OP}: Skipping Docker {name}\n")
+        return job
     source = containers.pick_source(name, info["Mounts"])
     if source is None or not source.is_dir():
         report.warn(f"Could not find {source or f'a source path for {name}'}\n")
-        return
+        return job
     if not opts.dry_run:
-        live.mkdir(exist_ok=True)
-        os.utime(live)  # -r reads this as the time of the last backup
+        job.live.mkdir(exist_ok=True)
+        os.utime(job.live)  # -r reads this as the time of the last backup
+    job.source = source
+    report.log(f"Source Path:  {source}\nDest Path:    {job.live}\nRunning:      {job.running}\n"
+               f"Stop Timeout: {settings.stop_timeout}\nExcludes:     {settings.exclude}\n"
+               f"Keep:         {archives.describe(settings)}\n")
+    return job
 
-    running, timeout = info["State"]["Running"], settings.stop_timeout
-    report.log(f"Source Path:  {source}\nDest Path:    {live}\nRunning:      {running}\nStop Timeout: {timeout}\n"
-               f"Excludes:     {settings.exclude}\nKeep:         {archives.describe(settings)}\n")
 
-    if running and timeout:
-        report.log(f"{op}: RSYNC RUN 1 - before docker stop")
-        if rsync(source, live, EXCLUDE + EXCLUDE_WHILE_RUNNING + settings.exclude, opts):
-            report.warn(f"{op}: RSYNC RUN 1 failed")
-        stopper.stop(name, timeout)
-    else:
-        report.log(f"{op}: Not stopping: running is {running}, timeout is {timeout}")
-
-    report.log(f"{op}: RSYNC RUN 2 - after docker stop")
-    rc = rsync(source, live, EXCLUDE + settings.exclude, opts, "--delete", "--delete-excluded")
+def copy_stopped(job, opts, report):
+    report.log(f"{OP}: RSYNC RUN 2 - after docker stop: {job.name}")
+    rc = rsync(job.source, job.live, EXCLUDE + job.settings.exclude, opts, "--delete", "--delete-excluded")
     if rc == 24:  # normal for an app that keeps running
-        report.warn(f"{op}: RSYNC RUN 2: some source files vanished during the copy")
+        report.warn(f"{OP}: RSYNC RUN 2: some source files vanished during the copy")
     elif rc:
-        report.error(f"{op}: RSYNC RUN 2 failed for {name}")
-
-    if settings.force_start or (running and timeout) or containers.autostarts(name):
-        stopper.start(name)
-    else:
-        report.log(f"{op}: Docker start skipped")
-
-    if opts.archive:
-        archives.archive(name, folder, settings, opts, report)
-    report.log(f"\nEnd Time: {time.ctime()} [Elapsed {time.monotonic() - started:.0f} Seconds]\n{line}\n")
+        report.error(f"{OP}: RSYNC RUN 2 failed for {job.name}")
 
 
 def rsync(source, target, excludes, opts, *extra):

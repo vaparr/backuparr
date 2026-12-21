@@ -10,7 +10,7 @@ from unittest import mock
 from backuparr import __main__ as program
 from backuparr import config, containers, remote, shell
 
-from . import Base, FakeShell
+from . import Base, FakeGroup, FakeShell
 
 
 class Run(Base):
@@ -85,6 +85,54 @@ class Run(Base):
         fake.rsync = rsync
         self.assertEqual(self.go(fake), 255)
         self.assertTrue(fake.running)
+
+    def group(self, fake, *flags, settings="", only=()):
+        for name in fake.states:
+            (self.root / name).mkdir(exist_ok=True)
+        return self.go(fake, *flags, settings='[apps.app]\ndepends_on = ["db"]\n' + settings, only=only)
+
+    def test_group_is_stopped_together(self):
+        whole = ["copy db", "copy app", "stop app", "stop db", "final db", "start db", "final app", "start app"]
+        for only in ((), ("-n", "app"), ("-n", "db")):
+            fake = FakeGroup("app", "db")
+            self.assertEqual(self.group(fake, only=only), 0)
+            self.assertEqual(fake.story(), whole)
+
+    def test_group_members_that_differ(self):
+        fake = FakeGroup("app", "db")
+        self.group(fake, settings="backup = false")  # still can't run without its database
+        self.assertEqual(fake.story(), ["copy db", "stop app", "stop db", "final db", "start db", "start app"])
+        fake = FakeGroup("app", "db")
+        self.group(fake, settings="stop_timeout = 0")
+        self.assertEqual(fake.story(), ["copy db", "stop db", "final db", "start db", "final app"])
+        fake = FakeGroup("app", "db")
+        self.group(fake, settings="[apps.db]\nbackup = false")
+        self.assertEqual(fake.story(), ["copy app", "stop app", "final app", "start app"])
+        fake = FakeGroup("app", "db")
+        fake.states["app"] = False
+        self.group(fake)
+        self.assertEqual(fake.states, {"app": False, "db": True})
+
+    def test_group_is_started_after_a_signal_and_a_failure(self):
+        def interrupted(cmd):
+            if "--delete" in cmd:
+                self.assertEqual(set(fake.states.values()), {False})
+                os.kill(os.getpid(), signal.SIGTERM)
+            return 0
+        fake = FakeGroup("app", "db", rsync=interrupted)
+        self.assertEqual(self.group(fake), 255)
+        self.assertEqual(fake.story()[-2:], ["start db", "start app"])
+        fake = FakeGroup("app", "db", rsync=23)
+        self.assertEqual(self.group(fake), 1)
+        self.assertEqual(set(fake.states.values()), {True})
+        fake = FakeGroup("app", "db", broken=("db",))
+        self.assertEqual(self.group(fake), 1)
+        self.assertEqual(fake.states, {"app": True, "db": False})
+
+    def test_wrong_depends_on_touches_nothing(self):
+        fake = FakeGroup("app", "other")
+        self.assertEqual(self.group(fake), 255)
+        self.assertEqual(fake.story(), [])
 
     def test_upload(self):
         fake = FakeShell()
