@@ -3,7 +3,7 @@
 here=$(dirname "$(realpath -s "$0")")
 
 if ! python3 -c 'import sys, tomllib; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
-    message="Nothing was backed up: backuparr needs Python 3.11 or later (found: $(python3 --version 2>&1 | tail -1)). On Unraid, install or update a Python 3 plugin."
+    message="Nothing was backed up: backuparr needs Python 3.11 or later (found: $(python3 --version 2>&1 | tail -1)). On Unraid, install or update the plugin Python 3 for UNRAID (by desertwitch)."
     echo "[ERROR] $message" >&2
     notify=/usr/local/emhttp/webGui/scripts/notify
     [ -x $notify ] && $notify -e "[Backuparr]" -s "[Backuparr Failed]" -d "$message" -i "alert"

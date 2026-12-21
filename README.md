@@ -3,8 +3,10 @@
 Back up Unraid docker appdata and the flash drive: copy each container's appdata while it runs, stop it briefly to
 copy what changed, start it again, then optionally archive and upload.
 
-Needs Python 3.11 or later on Unraid (a plugin provides it); no other packages. Run `backuparr.sh`, which checks that
-and starts the program in `backuparr/`. `user.script.sh` is an example for the User Scripts plugin.
+Needs Python 3.11 or later on Unraid, for example from the plugin
+[Python 3 for UNRAID](https://forums.unraid.net/topic/175402-plugin-python-3-for-unraid-611/); no other packages. Run
+`backuparr.sh`, which checks that and starts the program in `backuparr/`. `user.script.sh` is an example for the User
+Scripts plugin.
 
 | Flag | Meaning |
 |---|---|
@@ -95,12 +97,10 @@ Archives are ordinary `.tgz` files, so `tar` works too.
 Each full run with `-a` also extracts one app's newest archive to a scratch folder and has SQLite check its databases,
 another app every day.
 
-## Moving from the shell version
+## Upgrading
 
-Nothing to do: the first run creates `backuparr.toml` from the `<name>-backup.conf` files, then checks that it gives
-the same settings. Use `-d` to see the result without writing it. The old files are left in place but no longer read;
-you get a warning if one is changed later. A setting backuparr doesn't know is reported, and a file that isn't valid
-stops the run.
+Coming from the shell version (`<name>-backup.conf` files)? Read [UPGRADING.md](UPGRADING.md) first. `--version` shows
+which version you have; it is also in the first line of each run's log.
 
 ## Tests
 

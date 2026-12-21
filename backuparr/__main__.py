@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import archives, backup, config, containers, migrate, remote, restore
+from . import __version__, archives, backup, config, containers, migrate, remote, restore
 from .report import Aborted, Report
 
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
@@ -15,6 +15,8 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(prog="backuparr.sh", description="Back up Unraid docker appdata and the flash drive")
+
+    p.add_argument("--version", action="version", version=f"backuparr {__version__}")
 
     def switch(flag, dest, text):
         p.add_argument(flag, dest=dest, action="store_true", help=text)
@@ -67,7 +69,7 @@ def back_up(opts, stopper, report):
     presets = config.load(config.PRESETS)
     if opts.config_only:
         return
-    report.log(f"\n---- Backup Started [{time.ctime()}] ----\n")
+    report.log(f"\n---- Backup Started [{time.ctime()}] ---- backuparr {__version__}\n")
     report.announce_start()
     if not opts.only and not opts.dry_run:
         report.gatus = settings["gatus"]
