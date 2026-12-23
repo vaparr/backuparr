@@ -39,16 +39,25 @@ class Job:
         return self.folder / "Live"
 
 
-def backup_group(names, apps, opts, stopper, report):
+def backup_group(names, apps, opts, stopper, report, done=None):
     """Back up containers that depend on each other (usually there is just one) from one moment: copy while they run,
-    stop them all, copy what changed, start them, archive. names: what the others need comes first."""
+    stop them all, copy what changed, start them, archive. names: what the others need comes first.
+    done: appdata folder name -> container, for the whole run, so a folder that several containers use is copied once."""
     started = time.monotonic()
+    done = {} if done is None else done
     if len(names) > 1:
         report.log(f"{LINE}\nTogether, because of depends_on: {', '.join(names)}")
     jobs = []
     for name in names:
         with one_app(name, report):
-            jobs.append(prepare(name, apps[name], opts, report))
+            job = prepare(name, apps[name], opts, report)
+            if job.source and job.source.name in done:
+                report.log(f"{OP}: {job.source} was already backed up with {done[job.source.name]}: not again for "
+                           f"{name}. To restore it, use --restore {done[job.source.name]}\n")
+                job.source = None
+            elif job.source:
+                done[job.source.name] = name
+            jobs.append(job)
     failed = [name for name in names if name not in {job.name for job in jobs}]
 
     stopping = set()

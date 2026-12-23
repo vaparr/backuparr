@@ -34,6 +34,8 @@ that can't be read stops the run before any container is touched. `sample-config
   name; otherwise it took a single mounted folder, such as `appdata/<folder>/config`. For those containers `Live` and
   new archives have one more level. Don't use `--restore` with their older archives: extract those with `--to`, and move
   the files into place yourself.
+- **A folder that several containers use is backed up once**, with the first of them. The shell version copied and
+  archived it for each container. The others' existing archives stay until you delete them.
 - **Archives and flash zips are kept by date, not by age:** the ones that were current on each of the last days. Weekly
   and monthly ones can be kept too (`keep_weeks`, `keep_months`).
 - **Errors count.** A run with errors ends with a "Backuparr Failed" notification and exit code 1. The shell version

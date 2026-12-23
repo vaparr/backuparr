@@ -84,9 +84,10 @@ def back_up(opts, stopper, report):
     else:
         backup.backup_flash(config.flash_settings(settings, opts.keep_days), opts, report)
 
+    done = {}  # appdata folders already backed up in this run
     for group in groups:
         try:
-            backup.backup_group(group, apps, opts, stopper, report)
+            backup.backup_group(group, apps, opts, stopper, report, done)
         except (OSError, subprocess.CalledProcessError) as e:  # one app's problem doesn't stop the others
             report.error(f"[BACKUP DOCKER]: {', '.join(group)}: {e}")
         finally:

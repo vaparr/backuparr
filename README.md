@@ -28,7 +28,10 @@ every case.
 
 ## What is backed up
 
-The whole `appdata/<folder>` of each container: the folder with the container's name, or else the one it mounts. Logs,
+The whole `appdata/<folder>` of each container: the folder with the container's name, or else the one it mounts. A
+folder that several containers use is backed up once per run, with the first of them in the order of Unraid's Docker
+page; the others get no new archives (their older ones stay until you delete them), and `--restore` takes that first
+container's name. Logs,
 caches, temporary, pid, lock and sample files are left out for every app (the lists are in `backuparr/backup.py`).
 
 ## Settings
