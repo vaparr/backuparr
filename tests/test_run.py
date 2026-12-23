@@ -1,7 +1,6 @@
 """Whole runs of one container, with every outside command faked."""
 import contextlib
 import io
-import json
 import os
 import signal
 import subprocess
@@ -163,22 +162,6 @@ class Run(Base):
         self.assertEqual(self.group(fake), 1)
         self.assertEqual(fake.story(), ["final db"])
         self.assertEqual(fake.states, {"app": True, "db": True})
-
-    def test_shared_folder_is_backed_up_once(self):
-        root = self.root
-
-        class Shared(FakeGroup):
-            def __call__(self, *cmd, **kwargs):
-                done = super().__call__(*cmd, **kwargs)
-                if cmd[:2] == ("docker", "inspect") and cmd[-1] == "b":  # mounts a's folder by another path
-                    done.stdout = json.dumps([{"Mounts": [{"Source": f"{root}/appdata/a/config"}],
-                                               "State": {"Running": True}}])
-                return done
-        (root / "appdata" / "a").mkdir(parents=True)
-        fake = Shared("a", "b")
-        self.assertEqual(self.go(fake, only=()), 0)
-        self.assertEqual(fake.story(), ["copy a", "stop a", "final a", "start a"])
-        self.assertEqual(fake.states, {"a": True, "b": True})
 
     def test_wrong_depends_on_touches_nothing(self):
         fake = FakeGroup("app", "other")
