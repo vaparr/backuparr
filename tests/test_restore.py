@@ -118,7 +118,14 @@ class Restore(Base):
             self.assertEqual(checked, [])
             restore.check_one(opts, self.report, {"max_gb": 1})
             self.assertEqual(checked, ["a-2026-02-01.tgz"])
-            with mock.patch.object(restore.Path, "stat", return_value=mock.Mock(st_size=2 * 1024 ** 3)):
+            real_stat = restore.Path.stat
+
+            def big(path, *args, **kwargs):  # only the archives look big; folders must stay folders for glob
+                found = real_stat(path, *args, **kwargs)
+                if path.suffix != ".tgz":
+                    return found
+                return mock.Mock(st_size=2 * 1024 ** 3, st_mode=found.st_mode, st_mtime=found.st_mtime)
+            with mock.patch.object(restore.Path, "stat", big):
                 restore.check_one(opts, self.report, {"max_gb": 1})
         self.assertEqual(checked, ["a-2026-02-01.tgz"])
         self.assertIn("over 1 GB: a-2026-02-01.tgz", self.report.lines[-1])
