@@ -51,10 +51,9 @@ def backup_group(names, apps, opts, stopper, report, done=None):
     for name in names:
         with one_app(name, report):
             job = prepare(name, apps[name], opts, report)
-            owner = job.source and folder_owner(job.source.name, name, apps, done)
-            if owner:
-                report.log(f"{OP}: {job.source} is backed up with {owner}, not again for {name}. To restore it, use "
-                           f"--restore {owner}\n")
+            if job.source and job.source.name in done:
+                report.log(f"{OP}: {job.source} was already backed up with {done[job.source.name]}: not again for "
+                           f"{name}. To restore it, use --restore {done[job.source.name]}\n")
                 job.source = None
             elif job.source:
                 done[job.source.name] = name
@@ -109,15 +108,6 @@ def backup_group(names, apps, opts, stopper, report, done=None):
         with one_app(job.name, report):
             archives.archive(job.name, job.folder, job.settings, opts, report)
     report.log(f"\nEnd Time: {time.ctime()} [Elapsed {time.monotonic() - started:.0f} Seconds]\n{LINE}\n")
-
-
-def folder_owner(folder, name, apps, done):
-    """The container that backs up this appdata folder, if it isn't this one: the one named after the folder (so
-    --restore takes the obvious name), else the first that got to it in this run."""
-    named = [n for n in apps if n.lower() == folder.lower() and apps[n].backup]
-    if named:
-        return None if name in named else named[0]
-    return done.get(folder)
 
 
 @contextlib.contextmanager

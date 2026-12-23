@@ -179,10 +179,6 @@ class Run(Base):
         self.assertEqual(self.go(fake, only=()), 0)
         self.assertEqual(fake.story(), ["copy a", "stop a", "final a", "start a"])
         self.assertEqual(fake.states, {"a": True, "b": True})
-        fake = Shared("b", "a")  # b comes first, but the folder is named after a
-        with mock.patch.object(containers, "in_unraid_order", lambda found: ["b", "a"]):
-            self.assertEqual(self.go(fake, only=()), 0)
-        self.assertEqual(fake.story(), ["copy a", "stop a", "final a", "start a"])
 
     def test_wrong_depends_on_touches_nothing(self):
         fake = FakeGroup("app", "other")
