@@ -95,7 +95,7 @@ def back_up(opts, stopper, report):
     if opts.removed_days is not None and not opts.only:
         archives.cleanup_removed(names, opts.removed_days, opts, report)
     if opts.archive and not opts.only and not opts.dry_run:
-        restore.check_one(opts, report)
+        restore.check_one(opts, report, settings["check"])
     report.log(f"---- Backup Complete [{time.ctime()}] ----\n")
     if opts.remote and not opts.dry_run and not opts.skip_upload:
         remote.upload(opts, report)

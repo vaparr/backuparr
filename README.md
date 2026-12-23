@@ -45,6 +45,10 @@ keep_months = 6
 [flash]             # the flash zips, where they should differ from the defaults
 keep_days = 3
 
+[check]             # the nightly archive check (with -a)
+max_gb = 5          # skip archives bigger than this; 0 = no limit (default)
+# enabled = false   # turn it off
+
 [gatus]             # optional: result of each full run, for an external endpoint with a heartbeat
 url = "http://gatus:8080/api/v1/endpoints/unraid_backuparr/external"
 token = "..."
@@ -62,6 +66,11 @@ exclude = ["MediaCover"]   # rsync patterns
 
 [apps.homeassistant]
 depends_on = ["mariadb"]   # containers it needs
+
+[apps.mariadb]             # a database that must keep running: back up a dump instead of its raw files
+stop_timeout = 0
+exclude = ["databases/"]
+pre_backup = "docker exec mariadb sh -c 'mariadb-dump -uroot -p\"$MYSQL_ROOT_PASSWORD\" --all-databases --single-transaction > /config/all-databases.sql'"
 ```
 
 **`depends_on`** is for an app and its database: a copy of one doesn't fit a copy of the other from a later moment, and
@@ -70,12 +79,20 @@ the apps are stopped, then the database; the database is copied and started, the
 `stop_timeout = 0` still keeps running, with a warning. To restore such an app, restore its database too, with the same
 `--date`. A name that doesn't exist, or a circle, stops the run before any container is touched.
 
+**`pre_backup`** is a bash command run before anything of that app is copied or stopped, for example a dump of a
+database that shouldn't be stopped (or whose app shouldn't). Write the dump into the app's appdata folder, so it is
+copied and archived with the rest. If the command fails, that is an error, and the files are still copied.
+
 An app that isn't listed uses its entry in `presets.toml`, if there is one, and otherwise the defaults. Listing an app
 replaces its preset. A mistake in the file stops the run before any container is touched.
 
 **Which archives are kept:** the one that was current on each of the last `keep_days` days, on the last `keep_weeks`
 Sundays and at the end of the last `keep_months` months. With `-i` an unchanged app gets no new archive, so its last
 one stays for as long as it is the current version on one of those days.
+
+**The archive check:** with `-a`, each full run extracts one app's newest archive into `.scratch` in the backup location
+(another app each day) and checks its SQLite databases. For a big app that is a lot of disk work; `max_gb` leaves out
+archives above that size, and `enabled = false` turns the check off.
 
 **Uploads** mirror the backup location. `rclone` stops with an error after 100 deletes in one run, so a wiped backup
 location doesn't wipe the remote.

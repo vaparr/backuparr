@@ -21,11 +21,14 @@ class Settings:
     keep_months: int = 0  # and of this many months
     exclude: list[str] = field(default_factory=list)
     depends_on: list[str] = field(default_factory=list)  # containers this one needs, such as its database
+    pre_backup: str = ""  # bash command run before anything of the app is copied or stopped, e.g. a database dump
 
 
 KEEP_KEYS = {"keep_days": int, "keep_weeks": int, "keep_months": int}
-APP_KEYS = {"backup": bool, "stop_timeout": int, "force_start": bool, "exclude": list, "depends_on": list, **KEEP_KEYS}
-SECTIONS = {"defaults": {"stop_timeout": int, **KEEP_KEYS}, "flash": KEEP_KEYS, "gatus": {"url": str, "token": str}}
+APP_KEYS = {"backup": bool, "stop_timeout": int, "force_start": bool, "exclude": list, "depends_on": list,
+            "pre_backup": str, **KEEP_KEYS}
+SECTIONS = {"defaults": {"stop_timeout": int, **KEEP_KEYS}, "flash": KEEP_KEYS, "gatus": {"url": str, "token": str},
+            "check": {"enabled": bool, "max_gb": int}}
 
 
 def load(path):

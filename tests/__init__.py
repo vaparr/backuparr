@@ -1,5 +1,6 @@
 """Run on Linux, from the repo folder: python3 -m unittest
 docker, rsync, rclone and notify are faked; bash, find and tar are real."""
+import json
 import os
 import subprocess
 import tempfile
@@ -82,9 +83,9 @@ class FakeShell:
 class FakeGroup(FakeShell):
     """The same for several containers. broken: 'docker start' has no effect on these."""
 
-    def __init__(self, *names, broken=(), rsync=0):
+    def __init__(self, *names, broken=(), rsync=0, mounts=None):
         super().__init__(rsync=rsync)
-        self.states, self.broken = dict.fromkeys(names, True), broken
+        self.states, self.broken, self.mounts = dict.fromkeys(names, True), broken, mounts or {}
 
     def __call__(self, *cmd, **kwargs):
         name = str(cmd[-1])
@@ -95,6 +96,9 @@ class FakeGroup(FakeShell):
             self.states[name] = self.running
         if cmd[:2] == ("docker", "ps"):
             done.stdout = "\n".join(self.states)
+        elif cmd[:2] == ("docker", "inspect") and name in self.mounts:
+            done.stdout = json.dumps([{"Mounts": [{"Source": m} for m in self.mounts[name]],
+                                       "State": {"Running": self.running}}])
         return done
 
     def story(self):

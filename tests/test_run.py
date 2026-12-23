@@ -3,6 +3,7 @@ import contextlib
 import io
 import os
 import signal
+import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
@@ -60,6 +61,37 @@ class Run(Base):
         self.go(fake, settings="[apps.a]\nbackup = false")
         self.assertEqual(fake.did("rsync"), [])
         self.assertTrue((self.root / "Docker/a/a-dockerconfig.json").exists())
+
+    def test_pre_backup_runs_first_and_its_failure_counts(self):
+        settings = '[apps.a]\npre_backup = "make-dump"'
+        fake = FakeShell()
+        self.assertEqual(self.go(fake, settings=settings), 0)
+        dump = fake.calls.index(["bash", "-o", "pipefail", "-c", "make-dump"])
+        self.assertLess(dump, fake.calls.index(fake.did("rsync")[0]))
+        self.assertLess(dump, fake.calls.index(fake.did("docker", "stop")[0]))
+
+        class Failing(FakeShell):
+            def __call__(self, *cmd, **kwargs):
+                done = super().__call__(*cmd, **kwargs)
+                if cmd[0] == "bash":
+                    done.returncode = 3
+                return done
+        fake = Failing()
+        self.assertEqual(self.go(fake, settings=settings), 1)
+        self.assertEqual(len(fake.did("rsync")), 2)
+        self.assertTrue(fake.running)
+        fake = FakeShell()
+        self.go(fake, "-d", settings=settings)
+        self.assertEqual(fake.did("bash"), [])
+
+    def test_pre_backup_fails_when_any_part_of_a_pipe_fails(self):
+        class RealBash(FakeShell):
+            def __call__(self, *cmd, **kwargs):
+                if cmd[0] == "bash":
+                    return subprocess.run(cmd, capture_output=True, text=True)
+                return super().__call__(*cmd, **kwargs)
+        self.assertEqual(self.go(RealBash(), settings='[apps.a]\npre_backup = "true | cat"'), 0)
+        self.assertEqual(self.go(RealBash(), settings='[apps.a]\npre_backup = "false | cat"'), 1)
 
     def test_dry_run_changes_nothing(self):
         fake = FakeShell()
@@ -128,6 +160,40 @@ class Run(Base):
         fake = FakeGroup("app", "db", broken=("db",))
         self.assertEqual(self.group(fake), 1)
         self.assertEqual(fake.states, {"app": True, "db": False})
+
+    def test_app_that_fails_keeps_its_database_running(self):
+        class BrokenInspect(FakeGroup):
+            def __call__(self, *cmd, **kwargs):
+                if cmd[:2] == ("docker", "inspect") and cmd[-1] == "app":
+                    raise subprocess.CalledProcessError(1, cmd)
+                return super().__call__(*cmd, **kwargs)
+        fake = BrokenInspect("app", "db")
+        self.assertEqual(self.group(fake), 1)
+        self.assertEqual(fake.story(), ["final db"])
+        self.assertEqual(fake.states, {"app": True, "db": True})
+
+    def test_app_that_fails_keeps_the_whole_chain_under_it_running(self):
+        class BrokenInspect(FakeGroup):
+            def __call__(self, *cmd, **kwargs):
+                if cmd[:2] == ("docker", "inspect") and cmd[-1] == "web":
+                    raise subprocess.CalledProcessError(1, cmd)
+                return super().__call__(*cmd, **kwargs)
+        fake = BrokenInspect("web", "api", "sql")
+        for name in fake.states:
+            (self.root / name).mkdir(exist_ok=True)
+        settings = '[apps.web]\ndepends_on = ["api"]\n[apps.api]\ndepends_on = ["sql"]\n'
+        self.assertEqual(self.go(fake, settings=settings, only=()), 1)
+        self.assertEqual(fake.story(), ["final sql", "final api"])
+        self.assertEqual(set(fake.states.values()), {True})
+
+    def test_app_and_database_in_one_folder_are_stopped_together(self):
+        """The database has no folder of its own: it keeps its files in the app's (appdata/app/db)."""
+        shared = self.root / "appdata/app"
+        shared.mkdir(parents=True)
+        fake = FakeGroup("app", "db", mounts={"app": [f"{shared}/config"], "db": [f"{shared}/db"]})
+        self.assertEqual(self.go(fake, settings='[apps.app]\ndepends_on = ["db"]\n', only=()), 0)
+        self.assertEqual(fake.story(),
+                         ["copy db", "copy app", "stop app", "stop db", "final db", "start db", "final app", "start app"])
 
     def test_wrong_depends_on_touches_nothing(self):
         fake = FakeGroup("app", "other")
