@@ -111,6 +111,18 @@ class Restore(Base):
         restore.check_one(opts, self.report)
         self.assertEqual(len(self.report.errors), 2)
 
+    def test_check_can_be_off_or_limited(self):
+        opts, checked = self.opts(), []
+        with mock.patch.object(restore, "check", lambda archive, *_: checked.append(archive.name)):
+            restore.check_one(opts, self.report, {"enabled": False})
+            self.assertEqual(checked, [])
+            restore.check_one(opts, self.report, {"max_gb": 1})
+            self.assertEqual(checked, ["a-2026-02-01.tgz"])
+            with mock.patch.object(restore.Path, "stat", return_value=mock.Mock(st_size=2 * 1024 ** 3)):
+                restore.check_one(opts, self.report, {"max_gb": 1})
+        self.assertEqual(checked, ["a-2026-02-01.tgz"])
+        self.assertIn("over 1 GB: a-2026-02-01.tgz", self.report.lines[-1])
+
     def test_rotation_reaches_every_app(self):
         for name in ("b", "c"):
             folder = self.root / "Docker" / name / "Archive"

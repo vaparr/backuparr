@@ -25,7 +25,8 @@ class Settings:
 
 KEEP_KEYS = {"keep_days": int, "keep_weeks": int, "keep_months": int}
 APP_KEYS = {"backup": bool, "stop_timeout": int, "force_start": bool, "exclude": list, "depends_on": list, **KEEP_KEYS}
-SECTIONS = {"defaults": {"stop_timeout": int, **KEEP_KEYS}, "flash": KEEP_KEYS, "gatus": {"url": str, "token": str}}
+SECTIONS = {"defaults": {"stop_timeout": int, **KEEP_KEYS}, "flash": KEEP_KEYS, "gatus": {"url": str, "token": str},
+            "check": {"enabled": bool, "max_gb": int}}
 
 
 def load(path):

@@ -49,7 +49,8 @@ that can't be read stops the run before any container is touched. `sample-config
 - `--restore`: put an app back from an archive
 - `[gatus]`: report the result of each run
 
-With `-a`, each full run also checks that one app's newest archive can be extracted and its databases are intact.
+With `-a`, each full run also checks that one app's newest archive can be extracted and its databases are intact
+(`[check]` limits or turns this off).
 `README.md` explains all of these.
 
 ### Going back

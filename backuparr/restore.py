@@ -107,9 +107,19 @@ def extract(archive, folder):
         raise RestoreError(f"{archive} can't be extracted")
 
 
-def check_one(opts, report):
-    """Check one app's newest archive, another app every day."""
+def check_one(opts, report, settings=None):
+    """Check one app's newest archive, another app every day. settings: the [check] table of backuparr.toml."""
+    settings = settings or {}
+    if not settings.get("enabled", True):
+        report.log("[CHECK]: off ([check] enabled = false)")
+        return
     found = [a for a in (archives.newest(f) for f in sorted((opts.location / "Docker").glob("*/Archive"))) if a]
+    max_gb = settings.get("max_gb", 0)
+    if max_gb:
+        too_big = [a for a in found if a.stat().st_size > max_gb * 1024 ** 3]
+        if too_big:
+            report.log(f"[CHECK]: not checked, over {max_gb} GB: {', '.join(a.name for a in too_big)}")
+        found = [a for a in found if a not in too_big]
     if found:
         check(found[opts.today.toordinal() % len(found)], opts.location, report)
 
