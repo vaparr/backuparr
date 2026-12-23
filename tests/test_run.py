@@ -3,6 +3,7 @@ import contextlib
 import io
 import os
 import signal
+import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
@@ -150,6 +151,17 @@ class Run(Base):
         fake = FakeGroup("app", "db", broken=("db",))
         self.assertEqual(self.group(fake), 1)
         self.assertEqual(fake.states, {"app": True, "db": False})
+
+    def test_app_that_fails_keeps_its_database_running(self):
+        class BrokenInspect(FakeGroup):
+            def __call__(self, *cmd, **kwargs):
+                if cmd[:2] == ("docker", "inspect") and cmd[-1] == "app":
+                    raise subprocess.CalledProcessError(1, cmd)
+                return super().__call__(*cmd, **kwargs)
+        fake = BrokenInspect("app", "db")
+        self.assertEqual(self.group(fake), 1)
+        self.assertEqual(fake.story(), ["final db"])
+        self.assertEqual(fake.states, {"app": True, "db": True})
 
     def test_wrong_depends_on_touches_nothing(self):
         fake = FakeGroup("app", "other")

@@ -49,11 +49,16 @@ def backup_group(names, apps, opts, stopper, report):
     for name in names:
         with one_app(name, report):
             jobs.append(prepare(name, apps[name], opts, report))
+    failed = [name for name in names if name not in {job.name for job in jobs}]
 
     stopping = set()
     for job in jobs:
         without = stopping.intersection(job.settings.depends_on)
         if not job.running or not (job.source or without):
+            continue
+        needed_by = [name for name in failed if job.name in apps[name].depends_on]
+        if needed_by:  # we don't know whether they run, so they may need it
+            report.warn(f"{OP}: Not stopping {job.name}: {', '.join(needed_by)} needs it and could not be prepared")
             continue
         if job.settings.stop_timeout:
             stopping.add(job.name)
