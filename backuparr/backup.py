@@ -50,15 +50,22 @@ def backup_group(names, apps, opts, stopper, report):
         with one_app(name, report):
             jobs.append(prepare(name, apps[name], opts, report))
     failed = [name for name in names if name not in {job.name for job in jobs}]
+    held = {}  # what a container that could not be prepared needs, all down the chain: it may still be running
+    todo = list(failed)
+    while todo:
+        name = todo.pop()
+        for need in apps[name].depends_on:
+            if need in names and need not in held and need not in failed:
+                held[need] = held.get(name, name)
+                todo.append(need)
 
     stopping = set()
     for job in jobs:
         without = stopping.intersection(job.settings.depends_on)
         if not job.running or not (job.source or without):
             continue
-        needed_by = [name for name in failed if job.name in apps[name].depends_on]
-        if needed_by:  # we don't know whether they run, so they may need it
-            report.warn(f"{OP}: Not stopping {job.name}: {', '.join(needed_by)} needs it and could not be prepared")
+        if job.name in held:  # we don't know whether it runs, so it may need this one
+            report.warn(f"{OP}: Not stopping {job.name}: {held[job.name]} could not be prepared and needs it")
             continue
         if job.settings.stop_timeout:
             stopping.add(job.name)
@@ -145,7 +152,7 @@ def pre_backup(job, opts, report):
         return
     report.log(f"{OP}: pre_backup for {job.name}: {command}")
     started = time.monotonic()
-    if shell.run("bash", "-c", command).returncode:
+    if shell.run("bash", "-o", "pipefail", "-c", command).returncode:
         report.error(f"{OP}: pre_backup failed for {job.name}; its files are copied anyway")
     else:
         report.log(f"{OP}: pre_backup done in {time.monotonic() - started:.0f} Seconds")
