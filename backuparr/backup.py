@@ -61,6 +61,11 @@ def backup_group(names, apps, opts, stopper, report):
             report.warn(f"{OP}: {job.name} keeps running without {', '.join(without)}, because its stop_timeout is 0")
 
     for job in jobs:
+        if job.source and job.settings.pre_backup:
+            with one_app(job.name, report):
+                pre_backup(job, opts, report)
+
+    for job in jobs:
         if not job.source:
             continue
         if job.name in stopping:
@@ -124,6 +129,21 @@ def prepare(name, settings, opts, report):
                f"Stop Timeout: {settings.stop_timeout}\nExcludes:     {settings.exclude}\n"
                f"Keep:         {archives.describe(settings)}\n")
     return job
+
+
+def pre_backup(job, opts, report):
+    """The app's own command, such as a database dump into its appdata folder, before anything is copied or stopped.
+    A failure is an error, but the files are still copied."""
+    command = job.settings.pre_backup
+    if opts.dry_run:
+        report.log(f"{OP}: Would run pre_backup for {job.name}: {command}")
+        return
+    report.log(f"{OP}: pre_backup for {job.name}: {command}")
+    started = time.monotonic()
+    if shell.run("bash", "-c", command).returncode:
+        report.error(f"{OP}: pre_backup failed for {job.name}; its files are copied anyway")
+    else:
+        report.log(f"{OP}: pre_backup done in {time.monotonic() - started:.0f} Seconds")
 
 
 def copy_stopped(job, opts, report):

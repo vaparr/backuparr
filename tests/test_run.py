@@ -61,6 +61,28 @@ class Run(Base):
         self.assertEqual(fake.did("rsync"), [])
         self.assertTrue((self.root / "Docker/a/a-dockerconfig.json").exists())
 
+    def test_pre_backup_runs_first_and_its_failure_counts(self):
+        settings = '[apps.a]\npre_backup = "make-dump"'
+        fake = FakeShell()
+        self.assertEqual(self.go(fake, settings=settings), 0)
+        dump = fake.calls.index(["bash", "-c", "make-dump"])
+        self.assertLess(dump, fake.calls.index(fake.did("rsync")[0]))
+        self.assertLess(dump, fake.calls.index(fake.did("docker", "stop")[0]))
+
+        class Failing(FakeShell):
+            def __call__(self, *cmd, **kwargs):
+                done = super().__call__(*cmd, **kwargs)
+                if cmd[0] == "bash":
+                    done.returncode = 3
+                return done
+        fake = Failing()
+        self.assertEqual(self.go(fake, settings=settings), 1)
+        self.assertEqual(len(fake.did("rsync")), 2)
+        self.assertTrue(fake.running)
+        fake = FakeShell()
+        self.go(fake, "-d", settings=settings)
+        self.assertEqual(fake.did("bash"), [])
+
     def test_dry_run_changes_nothing(self):
         fake = FakeShell()
         self.assertEqual(self.go(fake, "-d", "-a", "-i", "-o", "remote:x"), 0)

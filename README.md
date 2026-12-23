@@ -66,6 +66,11 @@ exclude = ["MediaCover"]   # rsync patterns
 
 [apps.homeassistant]
 depends_on = ["mariadb"]   # containers it needs
+
+[apps.mariadb]             # a database that must keep running: back up a dump instead of its raw files
+stop_timeout = 0
+exclude = ["databases/"]
+pre_backup = "docker exec mariadb sh -c 'mariadb-dump -uroot -p\"$MYSQL_ROOT_PASSWORD\" --all-databases --single-transaction > /config/all-databases.sql'"
 ```
 
 **`depends_on`** is for an app and its database: a copy of one doesn't fit a copy of the other from a later moment, and
@@ -73,6 +78,10 @@ the app shouldn't run while its database is stopped. They are backed up as a gro
 the apps are stopped, then the database; the database is copied and started, then the apps. An app with
 `stop_timeout = 0` still keeps running, with a warning. To restore such an app, restore its database too, with the same
 `--date`. A name that doesn't exist, or a circle, stops the run before any container is touched.
+
+**`pre_backup`** is a bash command run before anything of that app is copied or stopped, for example a dump of a
+database that shouldn't be stopped (or whose app shouldn't). Write the dump into the app's appdata folder, so it is
+copied and archived with the rest. If the command fails, that is an error, and the files are still copied.
 
 An app that isn't listed uses its entry in `presets.toml`, if there is one, and otherwise the defaults. Listing an app
 replaces its preset. A mistake in the file stops the run before any container is touched.

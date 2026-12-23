@@ -44,6 +44,7 @@ that can't be read stops the run before any container is touched. `sample-config
 ### New, and off until you use it
 
 - `depends_on`: back up an app and its database together
+- `pre_backup`: run a command, such as a database dump, before an app is backed up
 - `-i`: no new archive for an app that didn't change
 - `-r days`: delete the backups of removed containers
 - `--restore`: put an app back from an archive
